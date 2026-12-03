@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>FakePutty v1.3</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Bar: Sidebar toggle, Tabs, Settings button -->
+    <header class="topbar">
+      <button id="btn-toggle-sidebar" class="icon-btn" title="切換側邊欄 (Ctrl/Cmd+B)">☰</button>
+      <div class="brand">
+        <img src="../../assets/icon.png" alt="FakePutty" class="brand-icon" />
+        <span>FakePutty</span>
+        <span class="version-badge">v1.3</span>
+      </div>
+      <div class="tab-bar-wrapper">
+        <button type="button" id="btn-tabs-left" class="tab-scroll-btn hidden" title="向左切換連線分頁" aria-label="向左切換連線分頁">‹</button>
+        <div id="tab-bar" class="tab-bar" role="tablist"></div>
+        <button type="button" id="btn-tabs-right" class="tab-scroll-btn hidden" title="向右切換連線分頁" aria-label="向右切換連線分頁">›</button>
+        <span id="tab-count-badge" class="tab-count-badge hidden" title="目前開啟的連線分頁數量">0</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-open-settings" class="btn btn-secondary btn-sm" title="外觀與字體設定 (Ctrl/Cmd+,)">
+          ⚙ 字體與外觀設定
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Sidebar: PuTTY-style Configuration -->
+      <aside id="sidebar" class="sidebar">
+        <section class="panel-section">
+          <h2 class="section-title">連線設定</h2>
+
+          <div class="protocol-group" role="radiogroup" aria-label="通訊協定">
+            <button type="button" class="proto-btn active" data-protocol="ssh">SSH</button>
+            <button type="button" class="proto-btn" data-protocol="telnet">Telnet</button>
+            <button type="button" class="proto-btn" data-protocol="raw">Raw</button>
+          </div>
+
+          <form id="connect-form" class="connect-form">
+            <input type="hidden" id="session-id" />
+
+            <div class="form-row host-port-row">
+              <div class="field field-host">
+                <label for="input-host">主機名稱 / IP</label>
+                <input id="input-host" type="text" placeholder="例如 192.168.1.10 或 example.com" required />
+              </div>
+              <div class="field field-port">
+                <label for="input-port">連接埠</label>
+                <input id="input-port" type="number" min="1" max="65535" value="22" required />
+              </div>
+            </div>
+
+            <div id="ssh-fields" class="ssh-fields">
+              <div class="field">
+                <label for="input-username">使用者名稱</label>
+                <input id="input-username" type="text" placeholder="例如 root 或 ubuntu" />
+              </div>
+
+              <div class="field">
+                <label for="select-auth">驗證方式</label>
+                <select id="select-auth">
+                  <option value="password">密碼驗證 (Password)</option>
+                  <option value="key">私鑰檔案 (Private Key)</option>
+                </select>
+              </div>
+
+              <div id="auth-password-group" class="field">
+                <label for="input-password">密碼（加密儲存於本機）</label>
+                <input id="input-password" type="password" placeholder="輸入 SSH 密碼" />
+              </div>
+
+              <div id="auth-key-group" class="hidden">
+                <div class="field">
+                  <label for="input-key-path">私鑰檔案路徑</label>
+                  <div class="input-with-btn">
+                    <input id="input-key-path" type="text" placeholder="選擇 .pem / id_ed25519..." />
+                    <button type="button" id="btn-browse-key" class="btn btn-secondary btn-sm">瀏覽</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="input-passphrase">私鑰密碼詞（選填）</label>
+                  <input id="input-passphrase" type="password" placeholder="若私鑰有加密請輸入" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="input-session-name">工作階段名稱（儲存用）</label>
+              <input id="input-session-name" type="text" placeholder="例如：正式機 Web Server" />
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="btn-connect" class="btn btn-primary">連線 (Open)</button>
+              <button type="button" id="btn-save-session" class="btn btn-secondary">儲存設定</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Quick Font Size Panel -->
+        <section class="panel-section">
+          <div class="section-header-inline">
+            <h2 class="section-title">文字大小</h2>
+            <span id="sidebar-font-saved-badge" class="saved-badge">已儲存</span>
+          </div>
+          <div class="quick-font-control">
+            <button type="button" id="btn-sidebar-font-dec" class="btn btn-secondary btn-sm" title="縮小字體">A-</button>
+            <input id="sidebar-font-slider" type="range" min="8" max="36" step="1" value="14" />
+            <button type="button" id="btn-sidebar-font-inc" class="btn btn-secondary btn-sm" title="放大字體">A+</button>
+            <span id="sidebar-font-value" class="font-value-badge">14px</span>
+          </div>
+        </section>
+
+        <!-- Saved Sessions -->
+        <section class="panel-section saved-sessions-section">
+          <div class="section-header-inline">
+            <h2 class="section-title">已儲存的工作階段 (<span id="sessions-count">0</span>)</h2>
+            <div class="session-io-actions">
+              <button type="button" id="btn-import-sessions" class="btn btn-secondary btn-xs" title="匯入 FakeWinScp / WinSCP (.ini) 或 JSON 清單">匯入</button>
+              <button type="button" id="btn-export-sessions" class="btn btn-secondary btn-xs" title="匯出為 FakeWinScp / WinSCP 相容格式">匯出</button>
+            </div>
+          </div>
+          <div id="saved-sessions-list" class="sessions-list">
+            <div class="empty-hint">尚無已儲存的工作階段</div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Main Terminal Container -->
+      <main class="terminal-area">
+        <div id="terminal-toolbar" class="terminal-toolbar hidden">
+          <div id="active-session-info" class="active-session-info"></div>
+          <div class="toolbar-buttons">
+            <button type="button" id="btn-reconnect" class="btn btn-secondary btn-xs">重新連線</button>
+            <button type="button" id="btn-disconnect" class="btn btn-secondary btn-xs">中斷連線</button>
+            <button type="button" id="btn-clear" class="btn btn-secondary btn-xs">清除畫面</button>
+            <button type="button" id="btn-copy" class="btn btn-secondary btn-xs">複製</button>
+            <button type="button" id="btn-paste" class="btn btn-secondary btn-xs">貼上</button>
+          </div>
+        </div>
+
+        <div id="welcome-screen" class="welcome-screen">
+          <div class="welcome-card">
+            <div class="welcome-header">
+              <img src="../../assets/icon.png" alt="FakePutty 圖示" class="welcome-icon" />
+              <div>
+                <h1>FakePutty <span class="version-badge version-badge-lg">v1.3</span></h1>
+                <p class="welcome-subtitle">跨平台 Node.js 終端機連線工具（支援 macOS 與 Windows）</p>
+              </div>
+            </div>
+            <div class="welcome-tips">
+              <div class="tip-item">
+                <strong>快速開始：</strong>在左側輸入主機 IP、連接埠與帳密，點擊「連線 (Open)」即可開啟終端機。
+              </div>
+              <div class="tip-item">
+                <strong>文字大小自動儲存：</strong>透過左側滑桿、下方狀態列、設定視窗或快捷鍵調整字體大小，系統會自動套用並永久儲存。
+              </div>
+              <div class="tip-item">
+                <strong>常用快捷鍵：</strong>
+                <code>Ctrl/Cmd + =</code> 放大字體、
+                <code>Ctrl/Cmd + -</code> 縮小字體、
+                <code>Ctrl/Cmd + 0</code> 重設字體、
+                <code>Ctrl/Cmd + ,</code> 開啟外觀設定、
+                <code>Ctrl/Cmd + B</code> 切換側邊欄。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="terminal-panes" class="terminal-panes"></div>
+      </main>
+    </div>
+
+    <!-- Bottom Status Bar -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <span id="status-dot" class="status-dot idle"></span>
+        <span id="status-text">就緒</span>
+      </div>
+      <div class="status-right">
+        <span id="status-dims" class="status-item">-- × --</span>
+        <div class="status-font-controls">
+          <span class="status-label">字體:</span>
+          <button type="button" id="btn-status-font-dec" class="status-btn" title="縮小字體">−</button>
+          <span id="status-font-size" class="status-font-val">14px</span>
+          <button type="button" id="btn-status-font-inc" class="status-btn" title="放大字體">+</button>
+        </div>
+        <span id="status-platform" class="status-item"></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settings-modal-title">外觀與字體設定</h2>
+        <button type="button" id="btn-close-settings" class="icon-btn" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-grid">
+          <div class="field">
+            <label for="modal-font-size-num">終端機文字大小 (8–36 px)</label>
+            <div class="font-size-row">
+              <input id="modal-font-size-slider" type="range" min="8" max="36" step="1" value="14" />
+              <input id="modal-font-size-num" type="number" min="8" max="36" value="14" />
+              <span class="unit-label">px</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="modal-font-family">終端機字型</label>
+            <select id="modal-font-family">
+              <option value='Menlo, Consolas, "Cascadia Code", "Courier New", monospace'>系統預設等寬字體 (Menlo / Consolas)</option>
+              <option value='Menlo, Monaco, monospace'>Menlo / Monaco (macOS 常用)</option>
+              <option value='Consolas, "Cascadia Code", monospace'>Consolas / Cascadia Code (Windows 常用)</option>
+              <option value='"Courier New", Courier, monospace'>Courier New (經典 PuTTY)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="modal-theme">配色主題</label>
+            <select id="modal-theme">
+              <option value="putty-classic">PuTTY 經典黑</option>
+              <option value="dark-modern">現代深色 (Dark Modern)</option>
+              <option value="solarized-dark">Solarized Dark</option>
+              <option value="light">淺色模式 (Light)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="modal-cursor-style">游標樣式</label>
+            <select id="modal-cursor-style">
+              <option value="block">方塊 (Block)</option>
+              <option value="underline">底線 (Underline)</option>
+              <option value="bar">直線 (Bar)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="checkbox-row">
+          <label class="checkbox-label">
+            <input id="modal-cursor-blink" type="checkbox" checked />
+            <span>游標閃爍</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="modal-right-click-paste" type="checkbox" checked />
+            <span>PuTTY 風格右鍵貼上</span>
+          </label>
+        </div>
+
+        <div class="preview-section">
+          <div class="preview-label">即時預覽</div>
+          <div id="font-preview-box" class="font-preview-box">
+            <div>user@server:~$ uname -a</div>
+            <div>Linux server 6.8.0-generic x86_64 GNU/Linux</div>
+            <div>user@server:~$ echo "Hello FakePutty! 繁體中文測試 12345"</div>
+          </div>
+        </div>
+
+        <div class="config-path-box">
+          <span class="config-path-label">設定檔儲存位置：</span>
+          <code id="config-path-value" class="config-path-value">讀取中...</code>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-reset-settings" class="btn btn-secondary">恢復預設值</button>
+        <div class="modal-footer-right">
+          <button type="button" id="btn-cancel-settings" class="btn btn-secondary">取消</button>
+          <button type="button" id="btn-save-settings" class="btn btn-primary">儲存並套用</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="./renderer.js"></script>
+</body>
+</html>
