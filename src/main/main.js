@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { app, BrowserWindow, ipcMain, dialog, Menu, safeStorage } = require('electron');
 
-const APP_DISPLAY_VERSION = '1.3';
+const APP_DISPLAY_VERSION = '1.4';
 const APP_ICON_PATH = path.join(__dirname, '..', '..', 'assets', 'icon.png');
 const { SettingsStore } = require('./settingsStore');
 const { ConnectionManager } = require('./connectionManager');
@@ -48,9 +48,14 @@ function buildApplicationMenu() {
       label: '檔案',
       submenu: [
         {
-          label: '新連線分頁',
+          label: '新增站台',
           accelerator: 'CmdOrCtrl+N',
-          click: () => sendToRenderer('menu:action', { type: 'new-connection' })
+          click: () => sendToRenderer('menu:action', { type: 'new-site' })
+        },
+        {
+          label: '站台管理...',
+          accelerator: 'CmdOrCtrl+M',
+          click: () => sendToRenderer('menu:action', { type: 'open-site-manager' })
         },
         { type: 'separator' },
         {
@@ -269,9 +274,9 @@ function registerIpcHandlers() {
     }
     const importedWithPw = incoming.filter((s) => Boolean(s.password)).length;
     if (importedWithPw > 0) {
-      detailLines.push(`已一併加密儲存 ${importedWithPw} 個工作階段的密碼。`);
+      detailLines.push(`已一併加密儲存 ${importedWithPw} 個站台的密碼。`);
     } else {
-      detailLines.push('提示：匯入項目未含密碼，連線時可輸入並按下「儲存設定」記住密碼。');
+      detailLines.push('提示：匯入項目未含密碼，連線時可輸入並按下「儲存站台」記住密碼。');
     }
 
     await dialog.showMessageBox(mainWindow, {

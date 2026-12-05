@@ -84,6 +84,9 @@
       sessions: []
     },
     protocol: 'ssh',
+    smProtocol: 'ssh',
+    smSelectedId: null,
+    smFeedbackTimer: null,
     tabs: new Map(), // tabId -> { id, title, config, status, statusMessage, term, fitAddon, paneEl }
     activeTabId: null,
     tabCounter: 0,
@@ -98,9 +101,10 @@
     btnTabsLeft: document.getElementById('btn-tabs-left'),
     btnTabsRight: document.getElementById('btn-tabs-right'),
     tabCountBadge: document.getElementById('tab-count-badge'),
+    btnOpenSiteManager: document.getElementById('btn-open-site-manager'),
     btnOpenSettings: document.getElementById('btn-open-settings'),
 
-    protoBtns: document.querySelectorAll('.proto-btn'),
+    protoBtns: document.querySelectorAll('#sidebar .proto-btn'),
     connectForm: document.getElementById('connect-form'),
     sessionId: document.getElementById('session-id'),
     inputHost: document.getElementById('input-host'),
@@ -115,6 +119,7 @@
     btnBrowseKey: document.getElementById('btn-browse-key'),
     inputPassphrase: document.getElementById('input-passphrase'),
     inputSessionName: document.getElementById('input-session-name'),
+    btnNewSite: document.getElementById('btn-new-site'),
     btnSaveSession: document.getElementById('btn-save-session'),
 
     sidebarFontSlider: document.getElementById('sidebar-font-slider'),
@@ -125,6 +130,7 @@
 
     sessionsCount: document.getElementById('sessions-count'),
     savedSessionsList: document.getElementById('saved-sessions-list'),
+    btnSidebarSiteManager: document.getElementById('btn-sidebar-site-manager'),
     btnImportSessions: document.getElementById('btn-import-sessions'),
     btnExportSessions: document.getElementById('btn-export-sessions'),
 
@@ -159,7 +165,38 @@
     modalCursorBlink: document.getElementById('modal-cursor-blink'),
     modalRightClickPaste: document.getElementById('modal-right-click-paste'),
     fontPreviewBox: document.getElementById('font-preview-box'),
-    configPathValue: document.getElementById('config-path-value')
+    configPathValue: document.getElementById('config-path-value'),
+
+    siteManagerModal: document.getElementById('site-manager-modal'),
+    btnCloseSiteManager: document.getElementById('btn-close-site-manager'),
+    btnCloseSiteManagerFooter: document.getElementById('btn-close-site-manager-footer'),
+    smSearch: document.getElementById('sm-search'),
+    smBtnNew: document.getElementById('sm-btn-new'),
+    smList: document.getElementById('sm-list'),
+    smTotalCount: document.getElementById('sm-total-count'),
+    smEditorTitle: document.getElementById('sm-editor-title'),
+    smEditorModeBadge: document.getElementById('sm-editor-mode-badge'),
+    smForm: document.getElementById('sm-form'),
+    smId: document.getElementById('sm-id'),
+    smName: document.getElementById('sm-name'),
+    smProtoBtns: document.querySelectorAll('.sm-proto-btn'),
+    smHost: document.getElementById('sm-host'),
+    smPort: document.getElementById('sm-port'),
+    smSshFields: document.getElementById('sm-ssh-fields'),
+    smUsername: document.getElementById('sm-username'),
+    smAuth: document.getElementById('sm-auth'),
+    smAuthPasswordGroup: document.getElementById('sm-auth-password-group'),
+    smPassword: document.getElementById('sm-password'),
+    smClearPasswordRow: document.getElementById('sm-clear-password-row'),
+    smClearPassword: document.getElementById('sm-clear-password'),
+    smAuthKeyGroup: document.getElementById('sm-auth-key-group'),
+    smKeyPath: document.getElementById('sm-key-path'),
+    smBtnBrowseKey: document.getElementById('sm-btn-browse-key'),
+    smPassphrase: document.getElementById('sm-passphrase'),
+    smFeedback: document.getElementById('sm-feedback'),
+    smBtnDelete: document.getElementById('sm-btn-delete'),
+    smBtnConnect: document.getElementById('sm-btn-connect'),
+    smBtnSave: document.getElementById('sm-btn-save')
   };
 
   function clampFontSize(val) {
@@ -260,6 +297,27 @@
     };
   }
 
+  function resetSidebarFormForNewSite(focusHost = true) {
+    el.sessionId.value = '';
+    setProtocol('ssh', true);
+    el.inputHost.value = '';
+    el.inputUsername.value = '';
+    el.selectAuth.value = 'password';
+    el.inputKeyPath.value = '';
+    el.inputSessionName.value = '';
+    el.inputPassword.value = '';
+    el.inputPassword.dataset.dirty = 'false';
+    el.inputPassword.placeholder = '輸入 SSH 密碼';
+    el.inputPassphrase.value = '';
+    el.inputPassphrase.dataset.dirty = 'false';
+    el.inputPassphrase.placeholder = '若私鑰有加密請輸入';
+    syncAuthVisibility();
+    renderSavedSessions();
+    if (focusHost) {
+      el.inputHost.focus();
+    }
+  }
+
   function populateFormFromSession(session) {
     el.sessionId.value = session.id || '';
     setProtocol(session.protocol || 'ssh', false);
@@ -276,21 +334,23 @@
     el.inputPassphrase.dataset.dirty = 'false';
     el.inputPassphrase.placeholder = session.hasPassphrase ? '••••••••（已儲存密碼詞，留空將沿用）' : '若私鑰有加密請輸入';
     syncAuthVisibility();
+    renderSavedSessions();
   }
 
   function renderSavedSessions() {
     const sessions = state.settings.sessions || [];
+    const currentId = el.sessionId.value;
     el.sessionsCount.textContent = String(sessions.length);
 
     if (sessions.length === 0) {
-      el.savedSessionsList.innerHTML = '<div class="empty-hint">尚無已儲存的工作階段</div>';
+      el.savedSessionsList.innerHTML = '<div class="empty-hint">尚無已儲存的站台</div>';
       return;
     }
 
     el.savedSessionsList.innerHTML = '';
     for (const s of sessions) {
       const card = document.createElement('div');
-      card.className = 'session-card';
+      card.className = `session-card${s.id === currentId ? ' selected' : ''}`;
       card.title = '單擊載入設定，雙擊直接連線';
 
       const info = document.createElement('div');
@@ -312,11 +372,17 @@
       delBtn.type = 'button';
       delBtn.className = 'session-card-delete';
       delBtn.textContent = '✕';
-      delBtn.title = '刪除此工作階段';
+      delBtn.title = '刪除此站台';
       delBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
+        if (!window.confirm(`確定要刪除站台「${s.name}」嗎？`)) return;
         state.settings = await window.fakePutty.deleteSession(s.id);
-        renderSavedSessions();
+        if (el.sessionId.value === s.id) {
+          resetSidebarFormForNewSite(false);
+        } else {
+          renderSavedSessions();
+        }
+        el.statusText.textContent = `已刪除站台「${s.name}」`;
       });
 
       card.addEventListener('click', () => {
@@ -598,6 +664,163 @@
     el.settingsModal.classList.add('hidden');
   }
 
+  // Site Manager Modal Logic
+  function setSmProtocol(protocol, updatePort = true) {
+    state.smProtocol = protocol;
+    el.smProtoBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.protocol === protocol);
+    });
+    el.smSshFields.classList.toggle('hidden', protocol !== 'ssh');
+    if (updatePort) {
+      const defaultPort = protocol === 'ssh' ? 22 : protocol === 'telnet' ? 23 : 80;
+      el.smPort.value = String(defaultPort);
+    }
+  }
+
+  function syncSmAuthVisibility() {
+    const isKey = el.smAuth.value === 'key';
+    el.smAuthPasswordGroup.classList.toggle('hidden', isKey);
+    el.smAuthKeyGroup.classList.toggle('hidden', !isKey);
+  }
+
+  function showSmFeedback(message) {
+    el.smFeedback.textContent = message;
+    clearTimeout(state.smFeedbackTimer);
+    if (message) {
+      state.smFeedbackTimer = setTimeout(() => {
+        el.smFeedback.textContent = '';
+      }, 2500);
+    }
+  }
+
+  function resetSiteManagerEditor(focusName = true) {
+    state.smSelectedId = null;
+    el.smId.value = '';
+    el.smName.value = '';
+    setSmProtocol('ssh', true);
+    el.smHost.value = '';
+    el.smUsername.value = '';
+    el.smAuth.value = 'password';
+    el.smPassword.value = '';
+    el.smPassword.dataset.dirty = 'false';
+    el.smPassword.placeholder = '輸入 SSH 密碼';
+    el.smClearPassword.checked = false;
+    el.smClearPasswordRow.classList.add('hidden');
+    el.smKeyPath.value = '';
+    el.smPassphrase.value = '';
+    el.smPassphrase.dataset.dirty = 'false';
+    el.smPassphrase.placeholder = '若私鑰有加密請輸入';
+    syncSmAuthVisibility();
+
+    el.smEditorTitle.textContent = '新增站台';
+    el.smEditorModeBadge.textContent = '新增模式';
+    el.smBtnSave.textContent = '儲存新站台';
+    el.smBtnDelete.disabled = true;
+    renderSiteManagerList();
+    if (focusName) {
+      el.smName.focus();
+    }
+  }
+
+  function loadSiteIntoManagerEditor(session) {
+    state.smSelectedId = session.id;
+    el.smId.value = session.id;
+    el.smName.value = session.name || '';
+    setSmProtocol(session.protocol || 'ssh', false);
+    el.smHost.value = session.host || '';
+    el.smPort.value = String(session.port || 22);
+    el.smUsername.value = session.username || '';
+    el.smAuth.value = session.authType || 'password';
+    el.smPassword.value = '';
+    el.smPassword.dataset.dirty = 'false';
+    el.smPassword.placeholder = session.hasPassword ? '••••••••（已儲存密碼，留空將沿用）' : '輸入 SSH 密碼';
+    el.smClearPassword.checked = false;
+    el.smClearPasswordRow.classList.toggle('hidden', !session.hasPassword);
+    el.smKeyPath.value = session.privateKeyPath || '';
+    el.smPassphrase.value = '';
+    el.smPassphrase.dataset.dirty = 'false';
+    el.smPassphrase.placeholder = session.hasPassphrase ? '••••••••（已儲存密碼詞，留空將沿用）' : '若私鑰有加密請輸入';
+    syncSmAuthVisibility();
+
+    el.smEditorTitle.textContent = `修改站台：${session.name}`;
+    el.smEditorModeBadge.textContent = '修改模式';
+    el.smBtnSave.textContent = '儲存修改';
+    el.smBtnDelete.disabled = false;
+    renderSiteManagerList();
+  }
+
+  function renderSiteManagerList() {
+    const allSessions = state.settings.sessions || [];
+    const query = (el.smSearch.value || '').trim().toLowerCase();
+    const filtered = query
+      ? allSessions.filter((s) => {
+          const text = `${s.name} ${s.host} ${s.username || ''} ${s.protocol}`.toLowerCase();
+          return text.includes(query);
+        })
+      : allSessions;
+
+    el.smTotalCount.textContent = `共 ${allSessions.length} 個站台`;
+
+    if (filtered.length === 0) {
+      el.smList.innerHTML = `<div class="empty-hint">${allSessions.length === 0 ? '尚無已儲存的站台' : '找不到符合的站台'}</div>`;
+      return;
+    }
+
+    el.smList.innerHTML = '';
+    for (const s of filtered) {
+      const item = document.createElement('div');
+      item.className = `sm-list-item${s.id === state.smSelectedId ? ' active' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'sm-list-item-top';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'sm-list-item-name';
+      nameEl.textContent = s.name;
+      top.appendChild(nameEl);
+
+      if (s.hasPassword) {
+        const pwTag = document.createElement('span');
+        pwTag.className = 'sm-pw-tag';
+        pwTag.textContent = '已存密碼';
+        top.appendChild(pwTag);
+      }
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'sm-list-item-meta';
+      const userPrefix = s.protocol === 'ssh' && s.username ? `${s.username}@` : '';
+      metaEl.textContent = `${s.protocol.toUpperCase()} · ${userPrefix}${s.host}:${s.port}`;
+
+      item.appendChild(top);
+      item.appendChild(metaEl);
+
+      item.addEventListener('click', () => {
+        showSmFeedback('');
+        loadSiteIntoManagerEditor(s);
+      });
+
+      el.smList.appendChild(item);
+    }
+  }
+
+  function openSiteManagerModal() {
+    el.smSearch.value = '';
+    showSmFeedback('');
+    const sessions = state.settings.sessions || [];
+    const currentSidebarId = el.sessionId.value;
+    const initial = (currentSidebarId && sessions.find((s) => s.id === currentSidebarId)) || sessions[0];
+    if (initial) {
+      loadSiteIntoManagerEditor(initial);
+    } else {
+      resetSiteManagerEditor(true);
+    }
+    el.siteManagerModal.classList.remove('hidden');
+  }
+
+  function closeSiteManagerModal() {
+    el.siteManagerModal.classList.add('hidden');
+  }
+
   // Wire Event Listeners
   function bindEvents() {
     el.btnToggleSidebar.addEventListener('click', () => {
@@ -659,12 +882,19 @@
       el.inputPassphrase.dataset.dirty = 'true';
     });
 
+    el.btnNewSite.addEventListener('click', () => {
+      resetSidebarFormForNewSite(true);
+      el.statusText.textContent = '已清空欄位，請輸入新站台資料並點擊「儲存站台」';
+    });
+
     el.btnSaveSession.addEventListener('click', async () => {
       const cfg = readFormConfig();
       if (!cfg.host) {
         el.inputHost.focus();
+        el.statusText.textContent = '請先輸入主機名稱 / IP';
         return;
       }
+      const isNew = !cfg.id;
       if (cfg.id && el.inputPassword.dataset.dirty !== 'true' && cfg.password === '') {
         cfg.password = undefined;
       }
@@ -672,13 +902,160 @@
         cfg.passphrase = undefined;
       }
       state.settings = await window.fakePutty.saveSession(cfg);
-      renderSavedSessions();
       const savedName = cfg.name || `${cfg.host}:${cfg.port}`;
       const saved = (cfg.id && state.settings.sessions.find((s) => s.id === cfg.id)) || state.settings.sessions[state.settings.sessions.length - 1];
       if (saved) {
         populateFormFromSession(saved);
+      } else {
+        renderSavedSessions();
       }
-      el.statusText.textContent = `已儲存工作階段「${savedName}」`;
+      el.statusText.textContent = `${isNew ? '已新增站台' : '已更新站台'}「${savedName}」`;
+    });
+
+    // Site Manager Modal Controls
+    el.btnOpenSiteManager.addEventListener('click', openSiteManagerModal);
+    el.btnSidebarSiteManager.addEventListener('click', openSiteManagerModal);
+    el.btnCloseSiteManager.addEventListener('click', closeSiteManagerModal);
+    el.btnCloseSiteManagerFooter.addEventListener('click', closeSiteManagerModal);
+    el.siteManagerModal.addEventListener('click', (e) => {
+      if (e.target === el.siteManagerModal) {
+        closeSiteManagerModal();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!el.siteManagerModal.classList.contains('hidden')) {
+          closeSiteManagerModal();
+        } else if (!el.settingsModal.classList.contains('hidden')) {
+          closeSettingsModal();
+        }
+      }
+    });
+
+    el.smSearch.addEventListener('input', renderSiteManagerList);
+    el.smBtnNew.addEventListener('click', () => {
+      showSmFeedback('');
+      resetSiteManagerEditor(true);
+    });
+
+    el.smProtoBtns.forEach((btn) => {
+      btn.addEventListener('click', () => setSmProtocol(btn.dataset.protocol, true));
+    });
+
+    el.smAuth.addEventListener('change', syncSmAuthVisibility);
+    el.smPassword.addEventListener('input', () => {
+      el.smPassword.dataset.dirty = 'true';
+      if (el.smPassword.value) {
+        el.smClearPassword.checked = false;
+      }
+    });
+    el.smPassphrase.addEventListener('input', () => {
+      el.smPassphrase.dataset.dirty = 'true';
+    });
+
+    el.smBtnBrowseKey.addEventListener('click', async () => {
+      const selected = await window.fakePutty.selectKeyFile();
+      if (selected) {
+        el.smKeyPath.value = selected;
+      }
+    });
+
+    el.smForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const host = el.smHost.value.trim();
+      if (!host) {
+        el.smHost.focus();
+        return;
+      }
+      const id = el.smId.value || undefined;
+      const isNew = !id;
+      const cfg = {
+        id,
+        name: el.smName.value.trim(),
+        protocol: state.smProtocol,
+        host,
+        port: Number(el.smPort.value) || (state.smProtocol === 'ssh' ? 22 : state.smProtocol === 'telnet' ? 23 : 80),
+        username: el.smUsername.value.trim(),
+        authType: el.smAuth.value,
+        password: el.smPassword.value,
+        privateKeyPath: el.smKeyPath.value.trim(),
+        passphrase: el.smPassphrase.value
+      };
+
+      if (id) {
+        if (el.smClearPassword.checked) {
+          cfg.password = '';
+        } else if (el.smPassword.dataset.dirty !== 'true' && cfg.password === '') {
+          cfg.password = undefined;
+        }
+        if (el.smPassphrase.dataset.dirty !== 'true' && cfg.passphrase === '') {
+          cfg.passphrase = undefined;
+        }
+      }
+
+      state.settings = await window.fakePutty.saveSession(cfg);
+      const saved = (id && state.settings.sessions.find((s) => s.id === id)) || state.settings.sessions[state.settings.sessions.length - 1];
+      if (saved) {
+        loadSiteIntoManagerEditor(saved);
+        if (el.sessionId.value === saved.id) {
+          populateFormFromSession(saved);
+        } else {
+          renderSavedSessions();
+        }
+      } else {
+        renderSavedSessions();
+        renderSiteManagerList();
+      }
+      const label = saved ? saved.name : (cfg.name || `${cfg.host}:${cfg.port}`);
+      showSmFeedback(`${isNew ? '已新增站台' : '已儲存修改'}「${label}」`);
+      el.statusText.textContent = `${isNew ? '已新增站台' : '已修改站台'}「${label}」`;
+    });
+
+    el.smBtnDelete.addEventListener('click', async () => {
+      const id = el.smId.value;
+      if (!id) return;
+      const target = (state.settings.sessions || []).find((s) => s.id === id);
+      const targetName = target ? target.name : '此站台';
+      if (!window.confirm(`確定要刪除站台「${targetName}」嗎？`)) return;
+
+      state.settings = await window.fakePutty.deleteSession(id);
+      if (el.sessionId.value === id) {
+        resetSidebarFormForNewSite(false);
+      } else {
+        renderSavedSessions();
+      }
+
+      const remaining = state.settings.sessions || [];
+      if (remaining.length > 0) {
+        loadSiteIntoManagerEditor(remaining[0]);
+      } else {
+        resetSiteManagerEditor(false);
+      }
+      showSmFeedback(`已刪除站台「${targetName}」`);
+      el.statusText.textContent = `已刪除站台「${targetName}」`;
+    });
+
+    el.smBtnConnect.addEventListener('click', () => {
+      const host = el.smHost.value.trim();
+      if (!host) {
+        el.smHost.focus();
+        return;
+      }
+      const cfg = {
+        id: el.smId.value || undefined,
+        name: el.smName.value.trim(),
+        protocol: state.smProtocol,
+        host,
+        port: Number(el.smPort.value) || (state.smProtocol === 'ssh' ? 22 : state.smProtocol === 'telnet' ? 23 : 80),
+        username: el.smUsername.value.trim(),
+        authType: el.smAuth.value,
+        password: el.smPassword.value,
+        privateKeyPath: el.smKeyPath.value.trim(),
+        passphrase: el.smPassphrase.value
+      };
+      closeSiteManagerModal();
+      openConnectionTab(cfg);
     });
 
     const handleImportSessions = async () => {
@@ -865,9 +1242,12 @@
         await updateAndSaveAppearance({ fontSize: DEFAULT_FONT_SIZE }, true);
       } else if (type === 'toggle-sidebar') {
         el.btnToggleSidebar.click();
-      } else if (type === 'new-connection') {
+      } else if (type === 'new-site' || type === 'new-connection') {
         el.sidebar.classList.remove('collapsed');
-        el.inputHost.focus();
+        resetSidebarFormForNewSite(true);
+        el.statusText.textContent = '已清空欄位，請輸入新站台資料並點擊「儲存站台」';
+      } else if (type === 'open-site-manager') {
+        openSiteManagerModal();
       } else if (type === 'import-sessions') {
         await handleImportSessions();
       } else if (type === 'export-sessions') {

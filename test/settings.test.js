@@ -102,6 +102,76 @@ test('SettingsStore persists encrypted passwords across reloads without plaintex
   }
 });
 
+test('SettingsStore supports adding new site, editing existing site, and deleting specific site', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fakeputty-test-'));
+  const configPath = path.join(tmpDir, 'config.json');
+
+  try {
+    const store = new SettingsStore(configPath);
+    // Add first site without preset id
+    store.saveSession({
+      name: 'CQC Controller',
+      protocol: 'ssh',
+      host: '10.1.2.9',
+      port: 22,
+      username: 'cctadmin',
+      password: 'pw1'
+    });
+    assert.equal(store.getSettings().sessions.length, 1);
+    const firstId = store.getSettings().sessions[0].id;
+
+    // Add second site (after clearing form so id is undefined) - must NOT overwrite first site
+    store.saveSession({
+      name: 'CQC Edge',
+      protocol: 'ssh',
+      host: '10.1.2.8',
+      port: 22,
+      username: 'webadmin',
+      password: 'pw2'
+    });
+    assert.equal(store.getSettings().sessions.length, 2);
+    const secondId = store.getSettings().sessions[1].id;
+    assert.notEqual(firstId, secondId);
+
+    // Edit existing site via Site Manager (update host/name, preserve password)
+    store.saveSession({
+      id: firstId,
+      name: 'CQC Controller Prod',
+      protocol: 'ssh',
+      host: '10.1.2.19',
+      port: 2222,
+      username: 'cctadmin',
+      password: undefined
+    });
+    const edited = store.getSettings().sessions.find((s) => s.id === firstId);
+    assert.equal(edited.name, 'CQC Controller Prod');
+    assert.equal(edited.host, '10.1.2.19');
+    assert.equal(edited.port, 2222);
+    assert.equal(store.getSessionSecrets(firstId).password, 'pw1');
+
+    // Clear password explicitly when requested in Site Manager
+    store.saveSession({
+      id: firstId,
+      name: 'CQC Controller Prod',
+      protocol: 'ssh',
+      host: '10.1.2.19',
+      port: 2222,
+      username: 'cctadmin',
+      password: ''
+    });
+    assert.equal(store.getSettings().sessions.find((s) => s.id === firstId).hasPassword, false);
+
+    // Delete only the first site
+    store.deleteSession(firstId);
+    const remaining = store.getSettings().sessions;
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].id, secondId);
+    assert.equal(remaining[0].name, 'CQC Edge');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('SettingsStore.mergeImportedSessions handles replace, both, and skip modes', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fakeputty-test-'));
   const configPath = path.join(tmpDir, 'config.json');

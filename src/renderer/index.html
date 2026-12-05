@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
-  <title>FakePutty v1.3</title>
+  <title>FakePutty v1.4</title>
   <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -16,7 +16,7 @@
       <div class="brand">
         <img src="../../assets/icon.png" alt="FakePutty" class="brand-icon" />
         <span>FakePutty</span>
-        <span class="version-badge">v1.3</span>
+        <span class="version-badge">v1.4</span>
       </div>
       <div class="tab-bar-wrapper">
         <button type="button" id="btn-tabs-left" class="tab-scroll-btn hidden" title="向左切換連線分頁" aria-label="向左切換連線分頁">‹</button>
@@ -25,6 +25,9 @@
         <span id="tab-count-badge" class="tab-count-badge hidden" title="目前開啟的連線分頁數量">0</span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-open-site-manager" class="btn btn-secondary btn-sm" title="管理、修改或刪除既有站台 (Ctrl/Cmd+M)">
+          🗂 站台管理
+        </button>
         <button id="btn-open-settings" class="btn btn-secondary btn-sm" title="外觀與字體設定 (Ctrl/Cmd+,)">
           ⚙ 字體與外觀設定
         </button>
@@ -93,13 +96,16 @@
             </div>
 
             <div class="field">
-              <label for="input-session-name">工作階段名稱（儲存用）</label>
+              <label for="input-session-name">站台名稱（儲存用）</label>
               <input id="input-session-name" type="text" placeholder="例如：正式機 Web Server" />
             </div>
 
-            <div class="form-actions">
-              <button type="submit" id="btn-connect" class="btn btn-primary">連線 (Open)</button>
-              <button type="button" id="btn-save-session" class="btn btn-secondary">儲存設定</button>
+            <div class="form-actions-stack">
+              <button type="submit" id="btn-connect" class="btn btn-primary btn-block">連線 (Open)</button>
+              <div class="form-actions">
+                <button type="button" id="btn-new-site" class="btn btn-secondary">新增站台</button>
+                <button type="button" id="btn-save-session" class="btn btn-secondary">儲存站台</button>
+              </div>
             </div>
           </form>
         </section>
@@ -121,14 +127,15 @@
         <!-- Saved Sessions -->
         <section class="panel-section saved-sessions-section">
           <div class="section-header-inline">
-            <h2 class="section-title">已儲存的工作階段 (<span id="sessions-count">0</span>)</h2>
+            <h2 class="section-title">已儲存站台 (<span id="sessions-count">0</span>)</h2>
             <div class="session-io-actions">
+              <button type="button" id="btn-sidebar-site-manager" class="btn btn-secondary btn-xs" title="修改或刪除既有站台">站台管理</button>
               <button type="button" id="btn-import-sessions" class="btn btn-secondary btn-xs" title="匯入 FakeWinScp / WinSCP (.ini) 或 JSON 清單">匯入</button>
               <button type="button" id="btn-export-sessions" class="btn btn-secondary btn-xs" title="匯出為 FakeWinScp / WinSCP 相容格式">匯出</button>
             </div>
           </div>
           <div id="saved-sessions-list" class="sessions-list">
-            <div class="empty-hint">尚無已儲存的工作階段</div>
+            <div class="empty-hint">尚無已儲存的站台</div>
           </div>
         </section>
       </aside>
@@ -151,7 +158,7 @@
             <div class="welcome-header">
               <img src="../../assets/icon.png" alt="FakePutty 圖示" class="welcome-icon" />
               <div>
-                <h1>FakePutty <span class="version-badge version-badge-lg">v1.3</span></h1>
+                <h1>FakePutty <span class="version-badge version-badge-lg">v1.4</span></h1>
                 <p class="welcome-subtitle">跨平台 Node.js 終端機連線工具（支援 macOS 與 Windows）</p>
               </div>
             </div>
@@ -275,6 +282,116 @@
         <div class="modal-footer-right">
           <button type="button" id="btn-cancel-settings" class="btn btn-secondary">取消</button>
           <button type="button" id="btn-save-settings" class="btn btn-primary">儲存並套用</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Site Manager Modal -->
+  <div id="site-manager-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="site-manager-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h2 id="site-manager-title">站台管理</h2>
+        <button type="button" id="btn-close-site-manager" class="icon-btn" aria-label="關閉">✕</button>
+      </div>
+      <div class="site-manager-body">
+        <div class="sm-list-panel">
+          <div class="sm-list-toolbar">
+            <input id="sm-search" type="text" placeholder="搜尋站台名稱或主機..." />
+            <button type="button" id="sm-btn-new" class="btn btn-primary btn-sm">+ 新增站台</button>
+          </div>
+          <div id="sm-list" class="sm-list"></div>
+        </div>
+
+        <div class="sm-editor-panel">
+          <div class="sm-editor-header">
+            <h3 id="sm-editor-title" class="sm-editor-title">新增站台</h3>
+            <span id="sm-editor-mode-badge" class="version-badge">新增模式</span>
+          </div>
+
+          <form id="sm-form" class="sm-form">
+            <input type="hidden" id="sm-id" />
+
+            <div class="field">
+              <label for="sm-name">站台名稱</label>
+              <input id="sm-name" type="text" placeholder="例如：正式機 Web Server" />
+            </div>
+
+            <div class="field">
+              <label>通訊協定</label>
+              <div class="protocol-group sm-proto-group" role="radiogroup" aria-label="站台通訊協定">
+                <button type="button" class="proto-btn sm-proto-btn active" data-protocol="ssh">SSH</button>
+                <button type="button" class="proto-btn sm-proto-btn" data-protocol="telnet">Telnet</button>
+                <button type="button" class="proto-btn sm-proto-btn" data-protocol="raw">Raw</button>
+              </div>
+            </div>
+
+            <div class="form-row host-port-row">
+              <div class="field field-host">
+                <label for="sm-host">主機名稱 / IP</label>
+                <input id="sm-host" type="text" placeholder="例如 192.168.1.10" required />
+              </div>
+              <div class="field field-port">
+                <label for="sm-port">連接埠</label>
+                <input id="sm-port" type="number" min="1" max="65535" value="22" required />
+              </div>
+            </div>
+
+            <div id="sm-ssh-fields" class="ssh-fields">
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="sm-username">使用者名稱</label>
+                  <input id="sm-username" type="text" placeholder="例如 root 或 ubuntu" />
+                </div>
+                <div class="field">
+                  <label for="sm-auth">驗證方式</label>
+                  <select id="sm-auth">
+                    <option value="password">密碼驗證 (Password)</option>
+                    <option value="key">私鑰檔案 (Private Key)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="sm-auth-password-group" class="field">
+                <label for="sm-password">密碼（加密儲存於本機）</label>
+                <input id="sm-password" type="password" placeholder="輸入 SSH 密碼" />
+                <label id="sm-clear-password-row" class="checkbox-label sm-clear-secret hidden">
+                  <input id="sm-clear-password" type="checkbox" />
+                  <span>清除目前已儲存的密碼</span>
+                </label>
+              </div>
+
+              <div id="sm-auth-key-group" class="hidden">
+                <div class="field">
+                  <label for="sm-key-path">私鑰檔案路徑</label>
+                  <div class="input-with-btn">
+                    <input id="sm-key-path" type="text" placeholder="選擇 .pem / id_ed25519..." />
+                    <button type="button" id="sm-btn-browse-key" class="btn btn-secondary btn-sm">瀏覽</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="sm-passphrase">私鑰密碼詞（選填）</label>
+                  <input id="sm-passphrase" type="password" placeholder="若私鑰有加密請輸入" />
+                </div>
+              </div>
+            </div>
+
+            <div id="sm-feedback" class="sm-feedback"></div>
+
+            <div class="sm-editor-actions">
+              <button type="button" id="sm-btn-delete" class="btn btn-danger" disabled>刪除站台</button>
+              <div class="sm-editor-actions-right">
+                <button type="button" id="sm-btn-connect" class="btn btn-secondary">連線</button>
+                <button type="submit" id="sm-btn-save" class="btn btn-primary">儲存站台</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span id="sm-total-count" class="muted-text">共 0 個站台</span>
+        <div class="modal-footer-right">
+          <button type="button" id="btn-close-site-manager-footer" class="btn btn-secondary">關閉</button>
         </div>
       </div>
     </div>
