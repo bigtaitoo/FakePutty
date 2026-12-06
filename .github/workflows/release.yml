@@ -99,8 +99,13 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
+          elif git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" release-assets/* \
+              --title "FakePutty $TAG" \
+              --generate-notes
           else
             gh release create "$TAG" release-assets/* \
+              --target "$GITHUB_SHA" \
               --title "FakePutty $TAG" \
               --generate-notes
           fi
